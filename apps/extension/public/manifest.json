@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "FramePin — Bug Timeline Recorder",
+  "version": "0.1.0",
+  "description": "Record screen video synchronized with scrubbed network, console, and click timelines.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "offscreen",
+    "tabCapture",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "FramePin Recorder"
+  }
+}

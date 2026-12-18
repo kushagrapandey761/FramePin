@@ -1,0 +1,17 @@
+{
+  "name": "@framepin/extension",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@framepin/shared": "*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.294",
+    "@types/node": "^22.13.1",
+    "esbuild": "^0.24.2"
+  }
+}

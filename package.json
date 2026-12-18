@@ -1,0 +1,19 @@
+{
+  "name": "framepin",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@framepin/shared",
+    "build:extension": "npm run build --workspace=@framepin/extension",
+    "dev:api": "npm run dev --workspace=@framepin/api",
+    "dev:web": "npm run dev --workspace=@framepin/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}
