@@ -3,7 +3,7 @@ import { ReportsDashboard } from '@/components/ReportsDashboard';
 
 export const dynamic = 'force-dynamic';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_BASE = process.env.NEXT_API_URL || 'http://localhost:4000';
 
 async function fetchInitialReports(): Promise<{
   data: ReportListResponse;
