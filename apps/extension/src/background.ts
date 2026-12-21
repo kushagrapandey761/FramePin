@@ -1,7 +1,7 @@
 import type { TimelineEvent } from '@framepin/shared';
 
-const API_BASE = 'http://localhost:4000';
-const WEB_BASE = 'http://localhost:3000';
+const API_BASE = "https://framepin-1.onrender.com";
+const WEB_BASE = "https://frame-pin-g562-navy.vercel.app/";
 
 interface RecordingState {
   active: boolean;
