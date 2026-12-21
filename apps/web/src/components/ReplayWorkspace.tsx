@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   findEventsInWindow,
@@ -138,6 +139,9 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header className="fp-header">
         <div className="fp-brand">
+          <Link href="/" style={{ color: 'var(--muted)', fontSize: 13, fontWeight: 500 }}>
+            ← Reports
+          </Link>
           <span>FramePin</span>
           <span className="fp-badge">{report.title}</span>
         </div>

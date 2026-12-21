@@ -12,6 +12,8 @@ export interface ReportDocument {
   videoFileId?: Types.ObjectId;
   videoSizeBytes?: number;
   videoMimeType: string;
+  eventCount?: number;
+  failureCount?: number;
   status: 'uploading' | 'ready' | 'failed';
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +31,8 @@ const ReportSchema = new Schema<ReportDocument>(
     videoFileId: { type: Schema.Types.ObjectId, required: false },
     videoSizeBytes: { type: Number, required: false },
     videoMimeType: { type: String, default: 'video/webm' },
+    eventCount: { type: Number, required: false, min: 0 },
+    failureCount: { type: Number, required: false, min: 0 },
     status: {
       type: String,
       enum: ['uploading', 'ready', 'failed'],
@@ -38,6 +42,9 @@ const ReportSchema = new Schema<ReportDocument>(
   },
   { timestamps: true },
 );
+
+// Supports newest-first cursor pagination on the Reports Dashboard via index scan.
+ReportSchema.index({ status: 1, _id: -1 });
 
 export const ReportModel: Model<ReportDocument> =
   (mongoose.models.Report as Model<ReportDocument>) ||

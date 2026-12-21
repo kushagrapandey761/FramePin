@@ -75,10 +75,18 @@ export interface ReportDTO {
   viewport: Viewport;
   status: 'uploading' | 'ready' | 'failed';
   videoUrl: string;
+  videoSizeBytes?: number;
+  eventCount?: number;
+  failureCount?: number;
   createdAt: string;
 }
 
 export interface ReportDetailResponse {
   report: ReportDTO;
   events: TimelineEvent[];
+}
+
+export interface ReportListResponse {
+  reports: ReportDTO[];
+  nextCursor: string | null;
 }

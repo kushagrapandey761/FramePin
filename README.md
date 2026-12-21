@@ -24,3 +24,48 @@ Synchronized screen recordings + privacy-scrubbed network, console, and click ti
    npm run dev:web
    ```
 4. Load the Chrome extension: open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `d:\FramePin\apps\extension\dist`.
+
+Popup button
+   ↓
+FRAMEPIN_START
+   ↓
+Background worker
+   ├── Inject page interception scripts
+   ├── Get tab capture stream ID
+   └── OFFSCREEN_START
+             ↓
+       MediaRecorder captures WebM
+
+Page activity
+   ↓
+interceptor.ts
+   ↓ window.postMessage
+content.ts
+   ↓ scrub and validate
+FRAMEPIN_EVENT
+   ↓
+Background state.events[]
+
+User presses stop
+   ↓
+FRAMEPIN_STOP
+   ↓
+OFFSCREEN_STOP
+   ↓
+recordedChunks → recordedBlob
+
+Background worker
+   ↓ POST /api/reports/init
+Express creates MongoDB report
+   ↓ receives reportId + URLs
+OFFSCREEN_UPLOAD_VIDEO
+   ↓
+PUT /api/reports/<id>/video
+   ↓
+Video bytes streamed into MongoDB GridFS
+   ↓
+POST /api/reports/<id>/finalize
+   ↓
+Timeline events saved; status = ready
+   ↓
+Open http://localhost:3000/watch/<id>

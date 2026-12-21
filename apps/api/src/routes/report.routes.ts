@@ -3,12 +3,15 @@ import { Types } from 'mongoose';
 import {
   FinalizeReportSchema,
   InitReportSchema,
+  isFailureEvent,
   scrubTimelineEvent,
+  type ReportDTO,
   type ReportDetailResponse,
+  type ReportListResponse,
   type TimelineEvent,
 } from '@framepin/shared';
 import { getVideoBucket } from '../config/db';
-import { ReportModel } from '../models/Report';
+import { ReportModel, type ReportDocument } from '../models/Report';
 import { TimelineEventModel } from '../models/TimelineEvent';
 import { asyncHandler, HttpError } from '../middleware/errorHandler';
 
@@ -21,6 +24,136 @@ function assertObjectId(id: string): Types.ObjectId {
   }
   return new Types.ObjectId(id);
 }
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function toReportDTO(
+  report: ReportDocument,
+  fallbackCounts?: { eventCount: number; failureCount: number },
+): ReportDTO {
+  const id = report._id.toString();
+  return {
+    id,
+    title: report.title,
+    url: report.url,
+    durationMs: report.durationMs,
+    viewport: report.viewport,
+    status: report.status,
+    videoUrl: `/api/reports/${id}/video`,
+    videoSizeBytes: report.videoSizeBytes,
+    eventCount: report.eventCount ?? fallbackCounts?.eventCount ?? 0,
+    failureCount: report.failureCount ?? fallbackCounts?.failureCount ?? 0,
+    createdAt: new Date(report.createdAt).toISOString(),
+  };
+}
+
+/**
+ * 0. List recent reports using cursor pagination on _id (newest first).
+ */
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const rawLimit = Number.parseInt(String(req.query.limit ?? '20'), 10);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(50, rawLimit))
+      : 20;
+
+    const filter: Record<string, unknown> = { status: 'ready' };
+
+    if (typeof req.query.cursor === 'string' && req.query.cursor.trim()) {
+      const cursorId = assertObjectId(req.query.cursor.trim());
+      filter._id = { $lt: cursorId };
+    }
+
+    if (typeof req.query.q === 'string' && req.query.q.trim()) {
+      const pattern = new RegExp(escapeRegex(req.query.q.trim().slice(0, 100)), 'i');
+      filter.$or = [{ title: pattern }, { url: pattern }];
+    }
+
+    if (req.query.failuresOnly === 'true') {
+      filter.failureCount = { $gt: 0 };
+    }
+
+    // Fetch limit + 1 docs so we know if another page exists without a countDocuments() scan.
+    const docs = await ReportModel.find(filter)
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasMore = docs.length > limit;
+    const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+
+    // Backfill event/failure counts in one batched aggregate only for legacy reports missing them.
+    const missingCountIds = pageDocs
+      .filter((d) => d.eventCount === undefined || d.failureCount === undefined)
+      .map((d) => d._id);
+
+    const fallbackMap = new Map<string, { eventCount: number; failureCount: number }>();
+    if (missingCountIds.length > 0) {
+      const agg = await TimelineEventModel.aggregate<{
+        _id: Types.ObjectId;
+        eventCount: number;
+        failureCount: number;
+      }>([
+        { $match: { reportId: { $in: missingCountIds } } },
+        {
+          $group: {
+            _id: '$reportId',
+            eventCount: { $sum: 1 },
+            failureCount: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      {
+                        $and: [
+                          { $eq: ['$type', 'console'] },
+                          { $eq: ['$payload.level', 'error'] },
+                        ],
+                      },
+                      {
+                        $and: [
+                          { $eq: ['$type', 'network'] },
+                          {
+                            $or: [
+                              { $eq: ['$payload.ok', false] },
+                              { $gte: ['$payload.status', 400] },
+                              { $eq: ['$payload.status', 0] },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]);
+
+      for (const row of agg) {
+        fallbackMap.set(row._id.toString(), {
+          eventCount: row.eventCount,
+          failureCount: row.failureCount,
+        });
+      }
+    }
+
+    const reports = pageDocs.map((doc) =>
+      toReportDTO(doc, fallbackMap.get(doc._id.toString())),
+    );
+    const nextCursor =
+      hasMore && reports.length > 0 ? reports[reports.length - 1].id : null;
+
+    const response: ReportListResponse = { reports, nextCursor };
+    res.status(200).json(response);
+  }),
+);
 
 /**
  * 1. Initialize a new bug report before uploading the video stream.
@@ -140,7 +273,10 @@ router.post(
       await TimelineEventModel.insertMany(docs, { ordered: false });
     }
 
+    const failureCount = normalized.filter((evt) => isFailureEvent(evt)).length;
     report.durationMs = durationMs;
+    report.eventCount = normalized.length;
+    report.failureCount = failureCount;
     report.status = 'ready';
     await report.save();
 
@@ -148,6 +284,7 @@ router.post(
       reportId: report._id.toString(),
       viewerPath: `/watch/${report._id.toString()}`,
       eventCount: normalized.length,
+      failureCount,
     });
   }),
 );
@@ -177,20 +314,46 @@ router.get(
     })) as TimelineEvent[];
 
     const response: ReportDetailResponse = {
-      report: {
-        id: report._id.toString(),
-        title: report.title,
-        url: report.url,
-        durationMs: report.durationMs,
-        viewport: report.viewport,
-        status: report.status,
-        videoUrl: `/api/reports/${report._id.toString()}/video`,
-        createdAt: new Date(report.createdAt).toISOString(),
-      },
+      report: toReportDTO(report, {
+        eventCount: events.length,
+        failureCount: events.filter((e) => isFailureEvent(e)).length,
+      }),
       events,
     };
 
     res.status(200).json(response);
+  }),
+);
+
+/**
+ * 4b. Delete a report and cascade-clean its TimelineEvents and GridFS video chunks.
+ */
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const reportId = assertObjectId(req.params.id);
+    const report = await ReportModel.findById(reportId).lean();
+    if (!report) {
+      throw new HttpError(404, 'Report not found');
+    }
+
+    await TimelineEventModel.deleteMany({ reportId });
+
+    if (report.videoFileId) {
+      const bucket = getVideoBucket();
+      try {
+        await bucket.delete(report.videoFileId);
+      } catch (err) {
+        // Ignore missing GridFS file so partial uploads can still be deleted cleanly.
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.includes('FileNotFound')) {
+          throw err;
+        }
+      }
+    }
+
+    await ReportModel.deleteOne({ _id: reportId });
+    res.status(200).json({ deleted: true, id: reportId.toString() });
   }),
 );
 
