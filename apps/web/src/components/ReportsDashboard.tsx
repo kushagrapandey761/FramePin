@@ -10,7 +10,7 @@ import {
 } from '@framepin/shared';
 import { ReplayWorkspace } from '@/components/ReplayWorkspace';
 
-const API_BASE = process.env.NEXT_API_URL || 'http://localhost:4000';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
 interface ReportsDashboardProps {
   initialReports: ReportDTO[];
