@@ -15,8 +15,14 @@ export async function GET(req: NextRequest) {
       cache: 'no-store',
     });
 
-    if (!res.ok) {
+    if (res.status === 401) {
       return NextResponse.redirect(new URL('/?handoffError=expired', req.url));
+    }
+
+    if (!res.ok) {
+      return NextResponse.redirect(
+        new URL(`/?handoffError=server_${res.status}`, req.url),
+      );
     }
 
     const { jwtToken } = (await res.json()) as { jwtToken: string };
@@ -35,6 +41,6 @@ export async function GET(req: NextRequest) {
 
     return response;
   } catch {
-    return NextResponse.redirect(new URL('/?handoffError=failed', req.url));
+    return NextResponse.redirect(new URL('/?handoffError=unreachable', req.url));
   }
 }

@@ -1,8 +1,23 @@
 import type { ReportListResponse, UserDTO } from '@framepin/shared';
 import { ReportsDashboard } from '@/components/ReportsDashboard';
-import { serverApiFetch } from '@/lib/serverApi';
+import { API_ORIGIN, serverApiFetch } from '@/lib/serverApi';
 
 export const dynamic = 'force-dynamic';
+
+function formatHandoffError(code?: string): string | null {
+  if (!code) return null;
+  if (code === 'expired' || code === 'missing') {
+    return 'Your extension sign-in link expired. Click "Dashboard" inside the FramePin extension again.';
+  }
+  if (code === 'unreachable' || code === 'failed') {
+    return `Could not reach Express API at ${API_ORIGIN} to complete extension sign-in.`;
+  }
+  if (code.startsWith('server_')) {
+    const status = code.replace('server_', '');
+    return `Express API returned ${status} during sign-in handoff (check JWT_SECRET on Render).`;
+  }
+  return 'Extension sign-in failed. Click "Dashboard" inside the FramePin extension again.';
+}
 
 export default async function HomePage({
   searchParams,
@@ -10,9 +25,7 @@ export default async function HomePage({
   searchParams: Promise<{ handoffError?: string }>;
 }) {
   const { handoffError } = await searchParams;
-  const handoffMessage = handoffError
-    ? 'Your extension sign-in link expired. Click "Dashboard" inside the FramePin extension again.'
-    : null;
+  const handoffMessage = formatHandoffError(handoffError);
 
   try {
     const [meRes, reportsRes] = await Promise.all([
@@ -57,7 +70,7 @@ export default async function HomePage({
         user={null}
         initialReports={[]}
         initialCursor={null}
-        initialError="Could not connect to Express API. Make sure the backend is running."
+        initialError={`Could not connect to Express API at ${API_ORIGIN}.`}
       />
     );
   }

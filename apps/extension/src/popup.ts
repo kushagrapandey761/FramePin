@@ -152,10 +152,29 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
-signOutBtn.addEventListener('click', () => {
-  chrome.storage.local.remove([TOKEN_STORAGE_KEY, EMAIL_STORAGE_KEY], () => {
+signOutBtn.addEventListener('click', async () => {
+  signOutBtn.disabled = true;
+  try {
+    const items = await chrome.storage.local.get([TOKEN_STORAGE_KEY]);
+    const token = items[TOKEN_STORAGE_KEY];
+    if (typeof token === 'string' && token.trim()) {
+      await fetch(`${API_BASE}/api/auth/extension-logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token.trim()}` },
+      }).catch(() => undefined);
+    }
+  } finally {
+    await chrome.storage.local.remove([TOKEN_STORAGE_KEY, EMAIL_STORAGE_KEY]);
+    signOutBtn.disabled = false;
     showAuthView('Signed out. Sign in to record bug reports.');
-  });
+
+    // If the user is currently looking at the FramePin web dashboard, reload it
+    // so it immediately clears the view after token revocation.
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (activeTab?.id && activeTab.url?.startsWith(WEB_BASE)) {
+      chrome.tabs.reload(activeTab.id).catch(() => undefined);
+    }
+  }
 });
 
 toggleBtn.addEventListener('click', () => {

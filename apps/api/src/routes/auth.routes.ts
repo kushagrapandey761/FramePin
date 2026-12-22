@@ -170,6 +170,9 @@ router.post(
     await HandoffCodeModel.create({
       codeHash: hashApiToken(rawCode),
       userId: new Types.ObjectId(req.authUser!.id),
+      ...(req.authUser?.tokenId && Types.ObjectId.isValid(req.authUser.tokenId)
+        ? { tokenId: new Types.ObjectId(req.authUser.tokenId) }
+        : {}),
       email: req.authUser!.email,
       expiresAt,
     });
@@ -194,9 +197,27 @@ router.post(
       throw new HttpError(401, 'Invalid or expired handoff code');
     }
 
-    const jwtToken = signSessionJwt(doc.userId.toString(), doc.email);
+    const jwtToken = signSessionJwt(
+      doc.userId.toString(),
+      doc.email,
+      doc.tokenId?.toString(),
+    );
     res.cookie(SESSION_COOKIE_NAME, jwtToken, getSessionCookieOptions(req));
     res.status(200).json({ jwtToken });
+  }),
+);
+
+router.post(
+  '/extension-logout',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (req.authUser?.tokenId && Types.ObjectId.isValid(req.authUser.tokenId)) {
+      await ApiTokenModel.deleteOne({
+        _id: new Types.ObjectId(req.authUser.tokenId),
+        userId: new Types.ObjectId(req.authUser.id),
+      });
+    }
+    res.status(200).json({ ok: true });
   }),
 );
 

@@ -13,6 +13,7 @@ export interface AuthUser {
   id: string;
   email: string;
   authMethod: 'jwt' | 'api_token';
+  tokenId?: string;
 }
 
 declare global {
@@ -21,6 +22,28 @@ declare global {
       authUser?: AuthUser;
     }
   }
+}
+
+async function resolveJwtUser(jwtToken: string): Promise<AuthUser | undefined> {
+  const claims = verifySessionJwt(jwtToken);
+  if (!claims) return undefined;
+
+  // If this web session was created via an extension handoff, verify that its
+  // linked ApiToken has not been revoked or signed out.
+  if (claims.tid) {
+    const activeToken = await ApiTokenModel.exists({
+      _id: claims.tid,
+      userId: claims.sub,
+    });
+    if (!activeToken) return undefined;
+  }
+
+  return {
+    id: claims.sub,
+    email: claims.email,
+    authMethod: 'jwt',
+    ...(claims.tid ? { tokenId: claims.tid } : {}),
+  };
 }
 
 async function resolveAuth(req: Request): Promise<AuthUser | undefined> {
@@ -49,27 +72,16 @@ async function resolveAuth(req: Request): Promise<AuthUser | undefined> {
         id: user._id.toString(),
         email: user.email,
         authMethod: 'api_token',
+        tokenId: tokenDoc._id.toString(),
       };
     }
 
-    const claims = verifySessionJwt(token);
-    if (!claims) return undefined;
-    return {
-      id: claims.sub,
-      email: claims.email,
-      authMethod: 'jwt',
-    };
+    return resolveJwtUser(token);
   }
 
   const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
   if (typeof cookieToken === 'string' && cookieToken) {
-    const claims = verifySessionJwt(cookieToken);
-    if (!claims) return undefined;
-    return {
-      id: claims.sub,
-      email: claims.email,
-      authMethod: 'jwt',
-    };
+    return resolveJwtUser(cookieToken);
   }
 
   return undefined;

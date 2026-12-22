@@ -51,10 +51,18 @@ export async function verifyPassword(
 export interface SessionClaims {
   sub: string;
   email: string;
+  tid?: string;
 }
 
-export function signSessionJwt(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email }, getJwtSecret(), {
+export function signSessionJwt(
+  userId: string,
+  email: string,
+  tokenId?: string,
+): string {
+  const payload: SessionClaims = tokenId
+    ? { sub: userId, email, tid: tokenId }
+    : { sub: userId, email };
+  return jwt.sign(payload, getJwtSecret(), {
     expiresIn: '7d',
   });
 }
@@ -68,9 +76,11 @@ export function verifySessionJwt(token: string): SessionClaims | null {
       typeof decoded.sub === 'string' &&
       typeof (decoded as Record<string, unknown>).email === 'string'
     ) {
+      const record = decoded as Record<string, unknown>;
       return {
         sub: decoded.sub,
-        email: (decoded as Record<string, unknown>).email as string,
+        email: record.email as string,
+        ...(typeof record.tid === 'string' ? { tid: record.tid } : {}),
       };
     }
     return null;
