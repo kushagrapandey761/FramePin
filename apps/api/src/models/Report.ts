@@ -2,6 +2,8 @@ import mongoose, { Schema, Types, type Model } from 'mongoose';
 
 export interface ReportDocument {
   _id: Types.ObjectId;
+  ownerId?: Types.ObjectId;
+  shareToken?: string;
   title: string;
   url: string;
   durationMs: number;
@@ -21,6 +23,8 @@ export interface ReportDocument {
 
 const ReportSchema = new Schema<ReportDocument>(
   {
+    ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: false, index: true },
+    shareToken: { type: String, required: false },
     title: { type: String, required: true, trim: true, maxlength: 200 },
     url: { type: String, required: true, maxlength: 2048 },
     durationMs: { type: Number, required: true, min: 0 },
@@ -43,7 +47,8 @@ const ReportSchema = new Schema<ReportDocument>(
   { timestamps: true },
 );
 
-// Supports newest-first cursor pagination on the Reports Dashboard via index scan.
+// Supports per-user newest-first cursor pagination on the Reports Dashboard.
+ReportSchema.index({ ownerId: 1, status: 1, _id: -1 });
 ReportSchema.index({ status: 1, _id: -1 });
 
 export const ReportModel: Model<ReportDocument> =

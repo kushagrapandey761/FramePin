@@ -90,17 +90,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       if (!recordedBlob) throw new Error('No recorded video blob available');
       const uploadUrl = msg.uploadUrl as string;
+      const authToken = typeof msg.authToken === 'string' ? msg.authToken : '';
+
+      const headers: Record<string, string> = {
+        'Content-Type': recordedBlob.type || 'video/webm',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
 
       const res = await fetch(uploadUrl, {
         method: 'PUT',
-        headers: {
-          'Content-Type': recordedBlob.type || 'video/webm',
-        },
+        headers,
         body: recordedBlob,
       });
 
       if (!res.ok) {
-        throw new Error(`Video PUT failed with status ${res.status}`);
+        sendResponse({
+          ok: false,
+          status: res.status,
+          error: `Video PUT failed with status ${res.status}`,
+        });
+        return;
       }
       recordedBlob = null;
       recordedChunks = [];

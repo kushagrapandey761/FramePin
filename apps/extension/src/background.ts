@@ -1,7 +1,30 @@
 import type { TimelineEvent } from '@framepin/shared';
+import {
+  API_BASE,
+  EMAIL_STORAGE_KEY,
+  TOKEN_STORAGE_KEY,
+  WEB_BASE,
+} from './config';
 
-const API_BASE = "https://framepin-1.onrender.com";
-const WEB_BASE = "https://frame-pin-g562-navy.vercel.app/";
+class AuthExpiredError extends Error {
+  constructor(message = 'Session revoked or expired. Please sign in again.') {
+    super(message);
+    this.name = 'AuthExpiredError';
+  }
+}
+
+async function getApiToken(): Promise<string> {
+  const items = await chrome.storage.local.get([TOKEN_STORAGE_KEY]);
+  const token = items[TOKEN_STORAGE_KEY];
+  if (typeof token !== 'string' || !token.trim()) {
+    throw new AuthExpiredError('Please sign in inside the FramePin extension first.');
+  }
+  return token.trim();
+}
+
+async function clearStoredAuth(): Promise<void> {
+  await chrome.storage.local.remove([TOKEN_STORAGE_KEY, EMAIL_STORAGE_KEY]);
+}
 
 interface RecordingState {
   active: boolean;
@@ -58,6 +81,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === 'FRAMEPIN_START') {
     (async () => {
+      // Ensure token exists before starting a capture session.
+      await getApiToken();
+
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) throw new Error('No active tab found');
 
@@ -101,15 +127,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         });
       });
 
-      await chrome.runtime.sendMessage({
+      const offscreenRes = (await chrome.runtime.sendMessage({
         type: 'OFFSCREEN_START',
         streamId,
-      });
+      })) as { ok?: boolean; error?: string } | undefined;
+
+      if (!offscreenRes?.ok) {
+        throw new Error(offscreenRes?.error || 'Offscreen recorder failed to start');
+      }
 
       sendResponse({ ok: true });
     })().catch((err) => {
       state.active = false;
-      sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      sendResponse({
+        ok: false,
+        authExpired: err instanceof AuthExpiredError,
+        error: err instanceof Error ? err.message : String(err),
+      });
     });
     return true;
   }
@@ -132,10 +166,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
       if (!stopRes.ok) throw new Error(stopRes.error || 'Failed to stop recorder');
 
+      const apiToken = await getApiToken();
+
       // 1. Initialize report in Express + MongoDB
       const initRes = await fetch(`${API_BASE}/api/reports/init`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
         body: JSON.stringify({
           title: state.title,
           url: state.url,
@@ -143,6 +182,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           viewport: state.viewport,
         }),
       });
+      if (initRes.status === 401) {
+        await clearStoredAuth();
+        throw new AuthExpiredError();
+      }
       if (!initRes.ok) throw new Error(`Init failed (${initRes.status})`);
       const { reportId, uploadVideoUrl, finalizeUrl } = (await initRes.json()) as {
         reportId: string;
@@ -154,19 +197,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const uploadRes = (await chrome.runtime.sendMessage({
         type: 'OFFSCREEN_UPLOAD_VIDEO',
         uploadUrl: `${API_BASE}${uploadVideoUrl}`,
-      })) as { ok: boolean; error?: string };
+        authToken: apiToken,
+      })) as { ok: boolean; status?: number; error?: string };
 
+      if (uploadRes.status === 401) {
+        await clearStoredAuth();
+        throw new AuthExpiredError();
+      }
       if (!uploadRes.ok) throw new Error(uploadRes.error || 'Video upload failed');
 
       // 3. Finalize report with scrubbed TimelineEvents
       const finRes = await fetch(`${API_BASE}${finalizeUrl}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
         body: JSON.stringify({
           durationMs: stopRes.durationMs,
           events: state.events,
         }),
       });
+      if (finRes.status === 401) {
+        await clearStoredAuth();
+        throw new AuthExpiredError();
+      }
       if (!finRes.ok) throw new Error(`Finalize failed (${finRes.status})`);
       const { viewerPath } = (await finRes.json()) as { viewerPath: string };
 
@@ -175,7 +230,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
       sendResponse({ ok: true, reportId, viewerUrl });
     })().catch((err) => {
-      sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      sendResponse({
+        ok: false,
+        authExpired: err instanceof AuthExpiredError,
+        error: err instanceof Error ? err.message : String(err),
+      });
     });
     return true;
   }

@@ -32,6 +32,7 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
   const [durationMs, setDurationMs] = useState(Math.max(1, report.durationMs));
   const [filter, setFilter] = useState<FilterTab>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.offsetMs - b.offsetMs),
@@ -145,9 +146,23 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
           <span>FramePin</span>
           <span className="fp-badge">{report.title}</span>
         </div>
-        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12, color: 'var(--muted)' }}>
+          {report.shareToken && (
+            <button
+              type="button"
+              className="fp-tab"
+              onClick={() => {
+                const shareUrl = `${window.location.origin}/watch/${report.id}?share=${report.shareToken}`;
+                void navigator.clipboard.writeText(shareUrl);
+                setCopiedShare(true);
+                setTimeout(() => setCopiedShare(false), 2000);
+              }}
+            >
+              {copiedShare ? 'Share Link Copied!' : 'Copy Share Link'}
+            </button>
+          )}
           <span>{formatMs(currentMs)} / {formatMs(durationMs)}</span>
-          <span style={{ marginLeft: 14 }}>
+          <span>
             {report.viewport.width}×{report.viewport.height}
           </span>
         </div>
@@ -155,7 +170,14 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
 
       <main className="fp-workspace">
         <section className="fp-card fp-video-wrap">
-          <video ref={videoRef} className="fp-video" src={videoSrc} controls playsInline />
+          <video
+            ref={videoRef}
+            className="fp-video"
+            src={videoSrc}
+            crossOrigin="use-credentials"
+            controls
+            playsInline
+          />
 
           <div
             className="fp-scrubber"

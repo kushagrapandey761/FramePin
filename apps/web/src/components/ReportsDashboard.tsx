@@ -4,15 +4,17 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FinalizeReportSchema,
+  type ApiTokenDTO,
   type ReportDTO,
   type ReportListResponse,
   type TimelineEvent,
+  type UserDTO,
 } from '@framepin/shared';
 import { ReplayWorkspace } from '@/components/ReplayWorkspace';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-
 interface ReportsDashboardProps {
+  authenticated: boolean;
+  user: UserDTO | null;
   initialReports: ReportDTO[];
   initialCursor: string | null;
   initialError?: string | null;
@@ -50,6 +52,8 @@ function formatRelativeDate(iso: string): string {
 }
 
 export function ReportsDashboard({
+  authenticated,
+  user,
   initialReports,
   initialCursor,
   initialError = null,
@@ -62,6 +66,12 @@ export function ReportsDashboard({
   const [loadingMore, setLoadingMore] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(initialError);
+
+  const [showTokens, setShowTokens] = useState(false);
+  const [tokens, setTokens] = useState<ApiTokenDTO[]>([]);
+  const [tokenLabel, setTokenLabel] = useState('');
+  const [newRawToken, setNewRawToken] = useState<string | null>(null);
+  const [tokenLoading, setTokenLoading] = useState(false);
 
   const [showLocalLoader, setShowLocalLoader] = useState(false);
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -82,9 +92,14 @@ export function ReportsDashboard({
         if (failuresOnly) params.set('failuresOnly', 'true');
         if (opts?.cursor) params.set('cursor', opts.cursor);
 
-        const res = await fetch(`${API_BASE}/api/reports?${params.toString()}`, {
+        const res = await fetch(`/api/proxy/reports?${params.toString()}`, {
+          credentials: 'include',
           cache: 'no-store',
         });
+        if (res.status === 401) {
+          window.location.href = '/';
+          return;
+        }
         if (!res.ok) {
           throw new Error(`Failed to fetch reports (${res.status})`);
         }
@@ -104,7 +119,28 @@ export function ReportsDashboard({
     [query, failuresOnly],
   );
 
-  // Re-fetch when filter toggle changes (skip initial mount since SSR already populated it).
+  const fetchTokens = useCallback(async () => {
+    setTokenLoading(true);
+    try {
+      const res = await fetch('/api/proxy/auth/tokens', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { tokens: ApiTokenDTO[] };
+        setTokens(data.tokens);
+      }
+    } finally {
+      setTokenLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showTokens) {
+      void fetchTokens();
+    }
+  }, [showTokens, fetchTokens]);
+
   const [hasInteracted, setHasInteracted] = useState(false);
   useEffect(() => {
     if (!hasInteracted) return;
@@ -117,6 +153,47 @@ export function ReportsDashboard({
     void fetchReports();
   };
 
+  const handleCreateToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenLabel.trim()) return;
+    setTokenLoading(true);
+    setNewRawToken(null);
+    try {
+      const res = await fetch('/api/proxy/auth/tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ label: tokenLabel.trim() }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { token: ApiTokenDTO; rawToken: string };
+        setTokens((prev) => [data.token, ...prev]);
+        setNewRawToken(data.rawToken);
+        setTokenLabel('');
+      }
+    } finally {
+      setTokenLoading(false);
+    }
+  };
+
+  const handleRevokeToken = async (id: string) => {
+    const res = await fetch(`/api/proxy/auth/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setTokens((prev) => prev.filter((t) => t.id !== id));
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/proxy/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+    window.location.href = '/';
+  };
+
   const handleDelete = async (id: string, title: string) => {
     const confirmed = window.confirm(
       `Delete "${title}"? This removes the recording, GridFS video, and all timeline events.`,
@@ -126,8 +203,9 @@ export function ReportsDashboard({
     setDeletingId(id);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/reports/${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/proxy/reports/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        credentials: 'include',
       });
       if (!res.ok) {
         throw new Error(`Delete failed (${res.status})`);
@@ -200,30 +278,122 @@ export function ReportsDashboard({
         <div className="fp-brand">
           <span>FramePin</span>
           <span className="fp-badge">Reports Dashboard</span>
+          {user && (
+            <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)' }}>
+              {user.email}
+            </span>
+          )}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {authenticated && (
+            <button
+              type="button"
+              className={`fp-tab ${showTokens ? 'active' : ''}`}
+              onClick={() => setShowTokens((v) => !v)}
+            >
+              Connected Devices
+            </button>
+          )}
           <button
             type="button"
             className={`fp-tab ${showLocalLoader ? 'active' : ''}`}
             onClick={() => setShowLocalLoader((v) => !v)}
           >
-            {showLocalLoader ? 'Hide Local Bundle' : 'Inspect Local Bundle'}
+            {showLocalLoader ? 'Hide Local Bundle' : 'Local Bundle'}
           </button>
-          <button
-            type="button"
-            className="fp-tab"
-            onClick={() => {
-              setHasInteracted(true);
-              void fetchReports();
-            }}
-            disabled={loading}
-          >
-            {loading ? 'Refreshing...' : 'Refresh'}
-          </button>
+          {authenticated && (
+            <>
+              <button
+                type="button"
+                className="fp-tab"
+                onClick={() => {
+                  setHasInteracted(true);
+                  void fetchReports();
+                }}
+                disabled={loading}
+              >
+                {loading ? 'Refreshing...' : 'Refresh'}
+              </button>
+              <button type="button" className="fp-tab" onClick={() => void handleLogout()}>
+                Sign Out
+              </button>
+            </>
+          )}
         </div>
       </header>
 
       <main className="fp-dashboard">
+        {!authenticated ? (
+          <>
+            {error && (
+              <div
+                className="fp-card"
+                style={{
+                  padding: 12,
+                  marginBottom: 14,
+                  borderColor: 'rgba(239, 68, 68, 0.45)',
+                  color: '#fca5a5',
+                  fontSize: 13,
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            <section className="fp-card" style={{ padding: 24, marginBottom: 18 }}>
+              <h1 style={{ margin: '0 0 8px', fontSize: 24 }}>
+                Connect via FramePin Extension
+              </h1>
+              <p style={{ margin: '0 0 14px', color: 'var(--muted)', fontSize: 14, lineHeight: 1.6 }}>
+                Your bug recordings stay private to your account without a separate web login screen.
+              </p>
+              <ol style={{ margin: 0, paddingLeft: 18, color: 'var(--text)', fontSize: 13, lineHeight: 1.8 }}>
+                <li>Open the <strong>FramePin</strong> Chrome Extension and sign in once.</li>
+                <li>Click <strong>Dashboard</strong> in the extension header to open your private reports here automatically.</li>
+                <li>Or open any teammate&apos;s <code>/watch/&lt;id&gt;?share=...</code> link directly.</li>
+              </ol>
+            </section>
+
+            <section className="fp-card" style={{ padding: 18 }}>
+              <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>
+                Or Inspect a Local Recording Bundle
+              </h2>
+              <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 0 }}>
+                Load an exported <code>.webm</code> and <code>.json</code> file offline.
+              </p>
+              <form
+                onSubmit={loadLocalBundle}
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}
+              >
+                <label style={{ fontSize: 12 }}>
+                  Video:{' '}
+                  <input
+                    type="file"
+                    accept="video/webm,video/*"
+                    onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <label style={{ fontSize: 12 }}>
+                  Timeline:{' '}
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={(e) => setEventsFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <button type="submit" className="fp-tab active">
+                  Load Local Replay
+                </button>
+              </form>
+              {localError && (
+                <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+                  {localError}
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
         <div className="fp-dash-top">
           <div>
             <h1 style={{ margin: '0 0 6px', fontSize: 26 }}>Bug Recordings</h1>
@@ -238,6 +408,103 @@ export function ReportsDashboard({
             </span>
           </div>
         </div>
+
+        {showTokens && (
+          <section className="fp-card" style={{ padding: 16, marginBottom: 18 }}>
+            <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>Chrome Extension API Tokens</h2>
+            <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 0 }}>
+              Generate a revocable token and paste it into the FramePin Chrome Extension popup.
+            </p>
+
+            <form
+              onSubmit={handleCreateToken}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}
+            >
+              <input
+                type="text"
+                className="fp-input"
+                style={{ flex: 1, minWidth: 200 }}
+                placeholder="Token label (e.g. Work Chrome)"
+                value={tokenLabel}
+                onChange={(e) => setTokenLabel(e.target.value)}
+                required
+              />
+              <button type="submit" className="fp-tab active" disabled={tokenLoading}>
+                Generate Token
+              </button>
+            </form>
+
+            {newRawToken && (
+              <div
+                style={{
+                  padding: 10,
+                  marginBottom: 12,
+                  borderRadius: 8,
+                  border: '1px solid rgba(16, 185, 129, 0.4)',
+                  background: 'rgba(16, 185, 129, 0.1)',
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ marginBottom: 6 }}>
+                  Copy this token now (it will never be shown again):
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <code className="fp-mono" style={{ flex: 1 }}>
+                    {newRawToken}
+                  </code>
+                  <button
+                    type="button"
+                    className="fp-tab active"
+                    onClick={() => void navigator.clipboard.writeText(newRawToken)}
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tokens.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {tokenLoading ? 'Loading tokens...' : 'No extension tokens created yet.'}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {tokens.map((t) => (
+                  <div
+                    key={t.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'var(--panel-alt)',
+                      border: '1px solid var(--border)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <div>
+                      <strong>{t.label}</strong>{' '}
+                      <code style={{ color: 'var(--muted)', marginLeft: 8 }}>{t.prefix}</code>
+                      <span style={{ color: 'var(--muted)', marginLeft: 10 }}>
+                        {t.lastUsedAt
+                          ? `Last used ${formatRelativeDate(t.lastUsedAt)}`
+                          : 'Never used'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="fp-btn-danger"
+                      onClick={() => void handleRevokeToken(t.id)}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {showLocalLoader && (
           <section className="fp-card" style={{ padding: 16, marginBottom: 18 }}>
@@ -321,7 +588,7 @@ export function ReportsDashboard({
           <div className="fp-card" style={{ padding: 28, textAlign: 'center' }}>
             <p style={{ margin: '0 0 6px', fontWeight: 600 }}>No bug reports found</p>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-              Record a tab using the FramePin Chrome extension or adjust your search filters.
+              Generate an Extension Token above, paste it in the FramePin extension, and record a tab.
             </p>
           </div>
         ) : (
@@ -405,6 +672,8 @@ export function ReportsDashboard({
               {loadingMore ? 'Loading...' : 'Load Older Reports'}
             </button>
           </div>
+        )}
+          </>
         )}
       </main>
     </div>

@@ -5,16 +5,48 @@
     <title>FramePin</title>
     <style>
       body {
-        width: 280px;
+        width: 300px;
         margin: 0;
         padding: 14px;
         background: #0b0e14;
         color: #e6edf7;
         font-family: system-ui, -apple-system, sans-serif;
       }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
       h3 {
-        margin: 0 0 10px;
+        margin: 0;
         font-size: 15px;
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .tab {
+        flex: 1;
+        padding: 6px;
+        font-size: 12px;
+        border-radius: 6px;
+        border: 1px solid #252e42;
+        background: #121722;
+        color: #8b98b1;
+        cursor: pointer;
+      }
+      .tab.active {
+        background: rgba(59, 130, 246, 0.2);
+        border-color: #3b82f6;
+        color: #e6edf7;
+      }
+      label {
+        display: block;
+        font-size: 11px;
+        color: #8b98b1;
+        margin-bottom: 4px;
       }
       input {
         width: 100%;
@@ -26,7 +58,7 @@
         background: #121722;
         color: #e6edf7;
       }
-      button {
+      button.primary {
         width: 100%;
         padding: 9px;
         border-radius: 6px;
@@ -36,8 +68,32 @@
         background: #3b82f6;
         color: #fff;
       }
-      button.stop {
+      button.primary.stop {
         background: #ef4444;
+      }
+      button.link {
+        background: none;
+        border: none;
+        padding: 0;
+        color: #8b98b1;
+        font-size: 11px;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+      .account-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        color: #8b98b1;
+        padding: 6px 8px;
+        margin-bottom: 10px;
+        border-radius: 6px;
+        background: #121722;
+        border: 1px solid #252e42;
+      }
+      .hidden {
+        display: none;
       }
       #status {
         margin-top: 10px;
@@ -48,10 +104,40 @@
     </style>
   </head>
   <body>
-    <h3>FramePin Recorder</h3>
-    <input id="title" type="text" placeholder="Bug title (e.g. Checkout 500 error)" />
-    <button id="toggleBtn">Start Recording</button>
-    <div id="status">Idle</div>
+    <div class="header">
+      <h3>FramePin Recorder</h3>
+      <button id="openDashBtn" type="button" class="link">Dashboard</button>
+    </div>
+
+    <div id="authView" class="hidden">
+      <div class="tabs">
+        <button id="tabLogin" type="button" class="tab active">Sign In</button>
+        <button id="tabRegister" type="button" class="tab">Create Account</button>
+      </div>
+      <form id="authForm">
+        <div id="nameGroup" class="hidden">
+          <label for="nameInput">Name</label>
+          <input id="nameInput" type="text" placeholder="Your name" />
+        </div>
+        <label for="emailInput">Email</label>
+        <input id="emailInput" type="email" placeholder="you@company.com" required />
+        <label for="passwordInput">Password</label>
+        <input id="passwordInput" type="password" placeholder="Password" required />
+        <button id="authSubmitBtn" type="submit" class="primary">Sign In</button>
+      </form>
+    </div>
+
+    <div id="recorderView" class="hidden">
+      <div class="account-bar">
+        <span id="userEmailLabel">Signed in</span>
+        <button id="signOutBtn" type="button" class="link">Sign Out</button>
+      </div>
+      <label for="title">Bug Title</label>
+      <input id="title" type="text" placeholder="e.g. Checkout 500 error" />
+      <button id="toggleBtn" type="button" class="primary">Start Recording</button>
+    </div>
+
+    <div id="status">Loading...</div>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import express, { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import {
   FinalizeReportSchema,
@@ -13,7 +13,9 @@ import {
 import { getVideoBucket } from '../config/db';
 import { ReportModel, type ReportDocument } from '../models/Report';
 import { TimelineEventModel } from '../models/TimelineEvent';
+import { optionalAuth, requireAuth } from '../middleware/auth';
 import { asyncHandler, HttpError } from '../middleware/errorHandler';
+import { generateShareToken, timingSafeEqualStr } from '../utils/auth';
 
 const router = Router();
 const jsonParser = express.json({ limit: '10mb' });
@@ -25,15 +27,62 @@ function assertObjectId(id: string): Types.ObjectId {
   return new Types.ObjectId(id);
 }
 
+function assertReportOwner(report: ReportDocument, req: Request): void {
+  if (!req.authUser) {
+    throw new HttpError(401, 'Authentication required');
+  }
+  if (!report.ownerId || report.ownerId.toString() !== req.authUser.id) {
+    throw new HttpError(403, 'You do not have permission to modify this report');
+  }
+}
+
+function assertReportReadAccess(
+  report: ReportDocument,
+  req: Request,
+): { isOwner: boolean; shareQueryToken?: string } {
+  const isOwner = Boolean(
+    req.authUser && report.ownerId && report.ownerId.toString() === req.authUser.id,
+  );
+  if (isOwner) {
+    return { isOwner: true };
+  }
+
+  const shareParam =
+    typeof req.query.share === 'string' ? req.query.share.trim() : '';
+  if (
+    shareParam &&
+    report.shareToken &&
+    timingSafeEqualStr(shareParam, report.shareToken)
+  ) {
+    return { isOwner: false, shareQueryToken: shareParam };
+  }
+
+  if (!req.authUser) {
+    throw new HttpError(401, 'Authentication required');
+  }
+  throw new HttpError(403, 'You do not have access to this report');
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function toReportDTO(
   report: ReportDocument,
-  fallbackCounts?: { eventCount: number; failureCount: number },
+  opts?: {
+    fallbackCounts?: { eventCount: number; failureCount: number };
+    includeShareToken?: boolean;
+    shareQueryToken?: string;
+  },
 ): ReportDTO {
   const id = report._id.toString();
+  const tokenForVideo = opts?.includeShareToken
+    ? report.shareToken
+    : opts?.shareQueryToken;
+  const videoUrl = tokenForVideo
+    ? `/api/reports/${id}/video?share=${encodeURIComponent(tokenForVideo)}`
+    : `/api/reports/${id}/video`;
+
   return {
     id,
     title: report.title,
@@ -41,26 +90,33 @@ function toReportDTO(
     durationMs: report.durationMs,
     viewport: report.viewport,
     status: report.status,
-    videoUrl: `/api/reports/${id}/video`,
+    videoUrl,
+    ...(opts?.includeShareToken && report.shareToken
+      ? { shareToken: report.shareToken }
+      : {}),
     videoSizeBytes: report.videoSizeBytes,
-    eventCount: report.eventCount ?? fallbackCounts?.eventCount ?? 0,
-    failureCount: report.failureCount ?? fallbackCounts?.failureCount ?? 0,
+    eventCount: report.eventCount ?? opts?.fallbackCounts?.eventCount ?? 0,
+    failureCount: report.failureCount ?? opts?.fallbackCounts?.failureCount ?? 0,
     createdAt: new Date(report.createdAt).toISOString(),
   };
 }
 
 /**
- * 0. List recent reports using cursor pagination on _id (newest first).
+ * 0. List recent reports owned by the authenticated user using cursor pagination on _id.
  */
 router.get(
   '/',
+  requireAuth,
   asyncHandler(async (req, res) => {
     const rawLimit = Number.parseInt(String(req.query.limit ?? '20'), 10);
     const limit = Number.isFinite(rawLimit)
       ? Math.max(1, Math.min(50, rawLimit))
       : 20;
 
-    const filter: Record<string, unknown> = { status: 'ready' };
+    const filter: Record<string, unknown> = {
+      ownerId: new Types.ObjectId(req.authUser!.id),
+      status: 'ready',
+    };
 
     if (typeof req.query.cursor === 'string' && req.query.cursor.trim()) {
       const cursorId = assertObjectId(req.query.cursor.trim());
@@ -145,7 +201,10 @@ router.get(
     }
 
     const reports = pageDocs.map((doc) =>
-      toReportDTO(doc, fallbackMap.get(doc._id.toString())),
+      toReportDTO(doc, {
+        fallbackCounts: fallbackMap.get(doc._id.toString()),
+        includeShareToken: true,
+      }),
     );
     const nextCursor =
       hasMore && reports.length > 0 ? reports[reports.length - 1].id : null;
@@ -160,11 +219,14 @@ router.get(
  */
 router.post(
   '/init',
+  requireAuth,
   jsonParser,
   asyncHandler(async (req, res) => {
     const input = InitReportSchema.parse(req.body);
     const report = await ReportModel.create({
       ...input,
+      ownerId: new Types.ObjectId(req.authUser!.id),
+      shareToken: generateShareToken(),
       status: 'uploading',
     });
 
@@ -183,12 +245,14 @@ router.post(
  */
 router.put(
   '/:id/video',
+  requireAuth,
   asyncHandler(async (req, res) => {
     const reportId = assertObjectId(req.params.id);
     const report = await ReportModel.findById(reportId);
     if (!report) {
       throw new HttpError(404, 'Report not found');
     }
+    assertReportOwner(report, req);
 
     const contentType = req.header('content-type') || 'video/webm';
     const bucket = getVideoBucket();
@@ -242,6 +306,7 @@ router.put(
  */
 router.post(
   '/:id/finalize',
+  requireAuth,
   jsonParser,
   asyncHandler(async (req, res) => {
     const reportId = assertObjectId(req.params.id);
@@ -249,6 +314,7 @@ router.post(
     if (!report) {
       throw new HttpError(404, 'Report not found');
     }
+    assertReportOwner(report, req);
 
     const { durationMs, events } = FinalizeReportSchema.parse(req.body);
 
@@ -282,7 +348,9 @@ router.post(
 
     res.status(200).json({
       reportId: report._id.toString(),
-      viewerPath: `/watch/${report._id.toString()}`,
+      viewerPath: report.shareToken
+        ? `/watch/${report._id.toString()}?share=${report.shareToken}`
+        : `/watch/${report._id.toString()}`,
       eventCount: normalized.length,
       failureCount,
     });
@@ -294,6 +362,7 @@ router.post(
  */
 router.get(
   '/:id',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const reportId = assertObjectId(req.params.id);
 
@@ -305,6 +374,7 @@ router.get(
     if (!report) {
       throw new HttpError(404, 'Report not found');
     }
+    const { isOwner, shareQueryToken } = assertReportReadAccess(report, req);
 
     const events: TimelineEvent[] = eventDocs.map((doc) => ({
       id: doc.eventId,
@@ -315,8 +385,12 @@ router.get(
 
     const response: ReportDetailResponse = {
       report: toReportDTO(report, {
-        eventCount: events.length,
-        failureCount: events.filter((e) => isFailureEvent(e)).length,
+        fallbackCounts: {
+          eventCount: events.length,
+          failureCount: events.filter((e) => isFailureEvent(e)).length,
+        },
+        includeShareToken: isOwner,
+        shareQueryToken,
       }),
       events,
     };
@@ -330,12 +404,14 @@ router.get(
  */
 router.delete(
   '/:id',
+  requireAuth,
   asyncHandler(async (req, res) => {
     const reportId = assertObjectId(req.params.id);
     const report = await ReportModel.findById(reportId).lean();
     if (!report) {
       throw new HttpError(404, 'Report not found');
     }
+    assertReportOwner(report, req);
 
     await TimelineEventModel.deleteMany({ reportId });
 
@@ -362,12 +438,14 @@ router.delete(
  */
 router.get(
   '/:id/video',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const reportId = assertObjectId(req.params.id);
     const report = await ReportModel.findById(reportId).lean();
     if (!report || !report.videoFileId) {
       throw new HttpError(404, 'Video not found for report');
     }
+    assertReportReadAccess(report, req);
 
     const bucket = getVideoBucket();
     const fileDoc = await bucket.find({ _id: report.videoFileId }).next();
