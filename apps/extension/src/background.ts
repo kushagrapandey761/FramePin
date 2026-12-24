@@ -226,7 +226,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const { viewerPath } = (await finRes.json()) as { viewerPath: string };
 
       const viewerUrl = `${WEB_BASE}${viewerPath}`;
-      await chrome.tabs.create({ url: viewerUrl });
+      const handoffRes = await fetch(`${API_BASE}/api/auth/handoff`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      if (handoffRes.status === 401) {
+        await clearStoredAuth();
+        throw new AuthExpiredError();
+      }
+      if (!handoffRes.ok) {
+        throw new Error(`Sign-in handoff failed (${handoffRes.status})`);
+      }
+
+      const { code } = (await handoffRes.json()) as { code: string };
+      const handoffUrl = new URL('/api/handoff', WEB_BASE);
+      handoffUrl.searchParams.set('code', code);
+      handoffUrl.searchParams.set('returnTo', viewerPath);
+      await chrome.tabs.create({ url: handoffUrl.toString() });
 
       sendResponse({ ok: true, reportId, viewerUrl });
     })().catch((err) => {

@@ -15,7 +15,11 @@ Synchronized screen recordings + privacy-scrubbed network, console, and click ti
    ```powershell
    npm install
    npm run build:shared
+   $env:FRAMEPIN_API_BASE = 'http://localhost:4000'
+   $env:FRAMEPIN_WEB_BASE = 'http://localhost:3000'
    npm run build:extension
+   Remove-Item Env:FRAMEPIN_API_BASE
+   Remove-Item Env:FRAMEPIN_WEB_BASE
    ```
 2. Configure `apps/api/.env` (copy `apps/api/.env.example`) and make sure MongoDB is running on `mongodb://127.0.0.1:27017/framepin`.
 3. Start the Express API and Next.js viewer in two terminals:

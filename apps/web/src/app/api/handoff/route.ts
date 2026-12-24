@@ -3,6 +3,14 @@ import { API_ORIGIN } from '@/lib/serverApi';
 
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get('code')?.trim();
+  const returnTo = req.nextUrl.searchParams.get('returnTo');
+  const redirectUrl =
+    returnTo?.startsWith('/') &&
+    !returnTo.startsWith('//') &&
+    !returnTo.includes('\\')
+      ? new URL(returnTo, req.nextUrl.origin)
+      : new URL('/', req.url);
+
   if (!code) {
     return NextResponse.redirect(new URL('/?handoffError=missing', req.url));
   }
@@ -26,7 +34,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { jwtToken } = (await res.json()) as { jwtToken: string };
-    const response = NextResponse.redirect(new URL('/', req.url));
+    const response = NextResponse.redirect(redirectUrl);
     const isHttps =
       req.nextUrl.protocol === 'https:' ||
       req.headers.get('x-forwarded-proto') === 'https';

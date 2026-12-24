@@ -16,6 +16,14 @@ await build({
   format: 'iife',
   target: ['chrome120'],
   sourcemap: true,
+  define: {
+    'process.env.FRAMEPIN_API_BASE': JSON.stringify(
+      process.env.FRAMEPIN_API_BASE || '',
+    ),
+    'process.env.FRAMEPIN_WEB_BASE': JSON.stringify(
+      process.env.FRAMEPIN_WEB_BASE || '',
+    ),
+  },
 });
 
 for (const file of ['manifest.json', 'popup.html', 'offscreen.html']) {

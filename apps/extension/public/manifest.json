@@ -14,7 +14,9 @@
     "storage"
   ],
   "host_permissions": [
-    "https://framepin-1.onrender.com/*"
+    "https://framepin-1.onrender.com/*",
+    "http://localhost:4000/*",
+    "http://127.0.0.1:4000/*"
   ],
   "background": {
     "service_worker": "background.js"
