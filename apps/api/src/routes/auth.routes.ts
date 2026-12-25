@@ -13,7 +13,11 @@ import { ApiTokenModel, type ApiTokenDocument } from '../models/ApiToken';
 import { HandoffCodeModel } from '../models/HandoffCode';
 import { UserModel, type UserDocument } from '../models/User';
 import { asyncHandler, HttpError } from '../middleware/errorHandler';
-import { requireAuth } from '../middleware/auth';
+import {
+  optionalAuth,
+  requireAuth,
+  resolveJwtUser,
+} from '../middleware/auth';
 import {
   generateApiToken,
   getSessionCookieOptions,
@@ -163,7 +167,19 @@ router.post(
 router.post(
   '/handoff',
   requireAuth,
+  jsonParser,
   asyncHandler(async (req, res) => {
+    const { sessionToken } = z
+      .object({ sessionToken: z.string().max(8192).optional() })
+      .parse(req.body ?? {});
+    if (sessionToken) {
+      const sessionUser = await resolveJwtUser(sessionToken);
+      if (sessionUser?.id === req.authUser!.id) {
+        res.status(200).json({ reused: true });
+        return;
+      }
+    }
+
     const rawCode = crypto.randomBytes(24).toString('hex');
     const expiresAt = new Date(Date.now() + 60 * 1000);
 
@@ -177,7 +193,7 @@ router.post(
       expiresAt,
     });
 
-    res.status(201).json({ code: rawCode });
+    res.status(201).json({ code: rawCode, reused: false });
   }),
 );
 
@@ -186,6 +202,7 @@ router.post(
  */
 router.post(
   '/handoff/exchange',
+  optionalAuth,
   jsonParser,
   asyncHandler(async (req, res) => {
     const { code } = z.object({ code: z.string().min(16).max(128) }).parse(req.body);
@@ -197,13 +214,21 @@ router.post(
       throw new HttpError(401, 'Invalid or expired handoff code');
     }
 
+    if (
+      req.authUser?.authMethod === 'jwt' &&
+      req.authUser.id === doc.userId.toString()
+    ) {
+      res.status(200).json({ reused: true });
+      return;
+    }
+
     const jwtToken = signSessionJwt(
       doc.userId.toString(),
       doc.email,
       doc.tokenId?.toString(),
     );
     res.cookie(SESSION_COOKIE_NAME, jwtToken, getSessionCookieOptions(req));
-    res.status(200).json({ jwtToken });
+    res.status(200).json({ jwtToken, reused: false });
   }),
 );
 

@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs --target=local",
+    "build:production": "node build.mjs --target=production",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

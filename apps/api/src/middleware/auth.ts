@@ -24,7 +24,9 @@ declare global {
   }
 }
 
-async function resolveJwtUser(jwtToken: string): Promise<AuthUser | undefined> {
+export async function resolveJwtUser(
+  jwtToken: string,
+): Promise<AuthUser | undefined> {
   const claims = verifySessionJwt(jwtToken);
   if (!claims) return undefined;
 

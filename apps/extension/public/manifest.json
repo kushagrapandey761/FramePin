@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FramePin — Bug Timeline Recorder",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Record screen video synchronized with scrubbed network, console, and click timelines.",
   "icons": {
     "128": "icon.png"
@@ -11,12 +11,16 @@
     "scripting",
     "offscreen",
     "tabCapture",
-    "storage"
+    "storage",
+    "cookies"
   ],
   "host_permissions": [
     "https://framepin-1.onrender.com/*",
+    "https://frame-pin-g562-navy.vercel.app/*",
     "http://localhost:4000/*",
-    "http://127.0.0.1:4000/*"
+    "http://127.0.0.1:4000/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*"
   ],
   "background": {
     "service_worker": "background.js"

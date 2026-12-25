@@ -226,9 +226,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const { viewerPath } = (await finRes.json()) as { viewerPath: string };
 
       const viewerUrl = `${WEB_BASE}${viewerPath}`;
+      const sessionCookie = await chrome.cookies.get({
+        url: WEB_BASE,
+        name: 'fp_session',
+      });
       const handoffRes = await fetch(`${API_BASE}/api/auth/handoff`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiToken}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
+        body: JSON.stringify({
+          ...(sessionCookie?.value ? { sessionToken: sessionCookie.value } : {}),
+        }),
       });
       if (handoffRes.status === 401) {
         await clearStoredAuth();
@@ -238,11 +248,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         throw new Error(`Sign-in handoff failed (${handoffRes.status})`);
       }
 
-      const { code } = (await handoffRes.json()) as { code: string };
-      const handoffUrl = new URL('/api/handoff', WEB_BASE);
-      handoffUrl.searchParams.set('code', code);
-      handoffUrl.searchParams.set('returnTo', viewerPath);
-      await chrome.tabs.create({ url: handoffUrl.toString() });
+      const handoff = (await handoffRes.json()) as {
+        code?: string;
+        reused: boolean;
+      };
+      if (handoff.reused) {
+        await chrome.tabs.create({ url: viewerUrl });
+      } else if (handoff.code) {
+        const handoffUrl = new URL('/api/handoff', WEB_BASE);
+        handoffUrl.searchParams.set('code', handoff.code);
+        handoffUrl.searchParams.set('returnTo', viewerPath);
+        await chrome.tabs.create({ url: handoffUrl.toString() });
+      } else {
+        throw new Error('Sign-in handoff returned neither a code nor a session.');
+      }
 
       sendResponse({ ok: true, reportId, viewerUrl });
     })().catch((err) => {

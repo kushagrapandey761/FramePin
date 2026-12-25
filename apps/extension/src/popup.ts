@@ -70,9 +70,19 @@ openDashBtn.addEventListener('click', async () => {
 
   openDashBtn.disabled = true;
   try {
+    const sessionCookie = await chrome.cookies.get({
+      url: WEB_BASE,
+      name: 'fp_session',
+    });
     const res = await fetch(`${API_BASE}/api/auth/handoff`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token.trim()}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token.trim()}`,
+      },
+      body: JSON.stringify({
+        ...(sessionCookie?.value ? { sessionToken: sessionCookie.value } : {}),
+      }),
     });
 
     if (res.status === 401) {
@@ -86,10 +96,19 @@ openDashBtn.addEventListener('click', async () => {
       return;
     }
 
-    const { code } = (await res.json()) as { code: string };
-    chrome.tabs.create({
-      url: `${WEB_BASE}/api/handoff?code=${encodeURIComponent(code)}`,
-    });
+    const handoff = (await res.json()) as {
+      code?: string;
+      reused: boolean;
+    };
+    if (handoff.reused) {
+      chrome.tabs.create({ url: WEB_BASE });
+    } else if (handoff.code) {
+      chrome.tabs.create({
+        url: `${WEB_BASE}/api/handoff?code=${encodeURIComponent(handoff.code)}`,
+      });
+    } else {
+      throw new Error('Sign-in handoff returned neither a code nor a session.');
+    }
   } catch {
     chrome.tabs.create({ url: WEB_BASE });
   } finally {

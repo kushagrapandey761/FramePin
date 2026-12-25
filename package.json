@@ -9,6 +9,7 @@
   "scripts": {
     "build:shared": "npm run build --workspace=@framepin/shared",
     "build:extension": "npm run build --workspace=@framepin/extension",
+    "build:extension:production": "npm run build:production --workspace=@framepin/extension",
     "dev:api": "npm run dev --workspace=@framepin/api",
     "dev:web": "npm run dev --workspace=@framepin/web",
     "typecheck": "npm run typecheck --workspaces --if-present"

@@ -16,9 +16,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const sessionToken = req.cookies.get('fp_session')?.value;
+    if (sessionToken) {
+      headers.Cookie = `fp_session=${sessionToken}`;
+    }
+
     const res = await fetch(`${API_ORIGIN}/api/auth/handoff/exchange`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ code }),
       cache: 'no-store',
     });
@@ -33,8 +41,16 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const { jwtToken } = (await res.json()) as { jwtToken: string };
+    const { jwtToken, reused } = (await res.json()) as {
+      jwtToken?: string;
+      reused: boolean;
+    };
     const response = NextResponse.redirect(redirectUrl);
+    if (reused) return response;
+    if (!jwtToken) {
+      return NextResponse.redirect(new URL('/?handoffError=failed', req.url));
+    }
+
     const isHttps =
       req.nextUrl.protocol === 'https:' ||
       req.headers.get('x-forwarded-proto') === 'https';
