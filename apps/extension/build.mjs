@@ -38,7 +38,7 @@ await build({
   },
 });
 
-for (const file of ['manifest.json', 'popup.html', 'offscreen.html']) {
+for (const file of ['manifest.json', 'popup.html', 'offscreen.html', 'icon.png']) {
   const sourcePath = `public/${file}`;
   const outputPath = `${outputDir}/${file}`;
   if (file !== 'manifest.json') {
