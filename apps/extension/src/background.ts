@@ -2,9 +2,11 @@ import type { TimelineEvent } from '@framepin/shared';
 import {
   API_BASE,
   EMAIL_STORAGE_KEY,
-  TOKEN_STORAGE_KEY,
+  LEGACY_TOKEN_STORAGE_KEY,
+  SESSION_STORAGE_KEY,
   WEB_BASE,
 } from './config';
+import { clearWebSessionCookie, setWebSessionCookie } from './session';
 
 class AuthExpiredError extends Error {
   constructor(message = 'Session revoked or expired. Please sign in again.') {
@@ -13,17 +15,35 @@ class AuthExpiredError extends Error {
   }
 }
 
-async function getApiToken(): Promise<string> {
-  const items = await chrome.storage.local.get([TOKEN_STORAGE_KEY]);
-  const token = items[TOKEN_STORAGE_KEY];
-  if (typeof token !== 'string' || !token.trim()) {
+async function getSessionToken(): Promise<string> {
+  const items = await chrome.storage.local.get([SESSION_STORAGE_KEY]);
+  const jwtToken = items[SESSION_STORAGE_KEY];
+  if (typeof jwtToken !== 'string' || !jwtToken.trim()) {
     throw new AuthExpiredError('Please sign in inside the FramePin extension first.');
   }
-  return token.trim();
+  return jwtToken.trim();
+}
+
+async function validateSessionToken(jwtToken: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${jwtToken}` },
+  });
+  if (res.status === 401) {
+    await clearStoredAuth();
+    throw new AuthExpiredError();
+  }
+  if (!res.ok) {
+    throw new Error(`Session verification failed (${res.status})`);
+  }
 }
 
 async function clearStoredAuth(): Promise<void> {
-  await chrome.storage.local.remove([TOKEN_STORAGE_KEY, EMAIL_STORAGE_KEY]);
+  await chrome.storage.local.remove([
+    SESSION_STORAGE_KEY,
+    LEGACY_TOKEN_STORAGE_KEY,
+    EMAIL_STORAGE_KEY,
+  ]);
+  await clearWebSessionCookie();
 }
 
 interface RecordingState {
@@ -81,8 +101,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === 'FRAMEPIN_START') {
     (async () => {
-      // Ensure token exists before starting a capture session.
-      await getApiToken();
+      const sessionToken = await getSessionToken();
+      await validateSessionToken(sessionToken);
 
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) throw new Error('No active tab found');
@@ -166,14 +186,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
       if (!stopRes.ok) throw new Error(stopRes.error || 'Failed to stop recorder');
 
-      const apiToken = await getApiToken();
+      const sessionToken = await getSessionToken();
 
       // 1. Initialize report in Express + MongoDB
       const initRes = await fetch(`${API_BASE}/api/reports/init`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiToken}`,
+          Authorization: `Bearer ${sessionToken}`,
         },
         body: JSON.stringify({
           title: state.title,
@@ -197,7 +217,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const uploadRes = (await chrome.runtime.sendMessage({
         type: 'OFFSCREEN_UPLOAD_VIDEO',
         uploadUrl: `${API_BASE}${uploadVideoUrl}`,
-        authToken: apiToken,
+        sessionToken,
       })) as { ok: boolean; status?: number; error?: string };
 
       if (uploadRes.status === 401) {
@@ -211,7 +231,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiToken}`,
+          Authorization: `Bearer ${sessionToken}`,
         },
         body: JSON.stringify({
           durationMs: stopRes.durationMs,
@@ -226,42 +246,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const { viewerPath } = (await finRes.json()) as { viewerPath: string };
 
       const viewerUrl = `${WEB_BASE}${viewerPath}`;
-      const sessionCookie = await chrome.cookies.get({
-        url: WEB_BASE,
-        name: 'fp_session',
-      });
-      const handoffRes = await fetch(`${API_BASE}/api/auth/handoff`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiToken}`,
-        },
-        body: JSON.stringify({
-          ...(sessionCookie?.value ? { sessionToken: sessionCookie.value } : {}),
-        }),
-      });
-      if (handoffRes.status === 401) {
-        await clearStoredAuth();
-        throw new AuthExpiredError();
-      }
-      if (!handoffRes.ok) {
-        throw new Error(`Sign-in handoff failed (${handoffRes.status})`);
-      }
-
-      const handoff = (await handoffRes.json()) as {
-        code?: string;
-        reused: boolean;
-      };
-      if (handoff.reused) {
-        await chrome.tabs.create({ url: viewerUrl });
-      } else if (handoff.code) {
-        const handoffUrl = new URL('/api/handoff', WEB_BASE);
-        handoffUrl.searchParams.set('code', handoff.code);
-        handoffUrl.searchParams.set('returnTo', viewerPath);
-        await chrome.tabs.create({ url: handoffUrl.toString() });
-      } else {
-        throw new Error('Sign-in handoff returned neither a code nor a session.');
-      }
+      await setWebSessionCookie(sessionToken);
+      await chrome.tabs.create({ url: viewerUrl });
 
       sendResponse({ ok: true, reportId, viewerUrl });
     })().catch((err) => {

@@ -90,13 +90,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       if (!recordedBlob) throw new Error('No recorded video blob available');
       const uploadUrl = msg.uploadUrl as string;
-      const authToken = typeof msg.authToken === 'string' ? msg.authToken : '';
+      const sessionToken =
+        typeof msg.sessionToken === 'string' ? msg.sessionToken : '';
 
       const headers: Record<string, string> = {
         'Content-Type': recordedBlob.type || 'video/webm',
       };
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
+      if (sessionToken) {
+        headers.Authorization = `Bearer ${sessionToken}`;
       }
 
       const res = await fetch(uploadUrl, {

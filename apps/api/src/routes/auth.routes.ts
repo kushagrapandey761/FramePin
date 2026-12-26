@@ -160,6 +160,36 @@ router.post(
   }),
 );
 
+router.post(
+  '/extension-session-register',
+  jsonParser,
+  asyncHandler(async (req, res) => {
+    const input = RegisterSchema.parse(req.body);
+    const user = await createUserAccount(input);
+    const jwtToken = signSessionJwt(user._id.toString(), user.email);
+
+    res.status(201).json({
+      user: toUserDTO(user),
+      jwtToken,
+    });
+  }),
+);
+
+router.post(
+  '/extension-session-login',
+  jsonParser,
+  asyncHandler(async (req, res) => {
+    const input = LoginSchema.parse(req.body);
+    const user = await verifyUserCredentials(input);
+    const jwtToken = signSessionJwt(user._id.toString(), user.email);
+
+    res.status(200).json({
+      user: toUserDTO(user),
+      jwtToken,
+    });
+  }),
+);
+
 /**
  * Extension-to-Web Auto-Sign-In:
  * 1. Extension (with Bearer ApiToken) requests a single-use 60s handoff code.

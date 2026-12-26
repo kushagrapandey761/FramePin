@@ -411,9 +411,11 @@ export function ReportsDashboard({
 
         {showTokens && (
           <section className="fp-card" style={{ padding: 16, marginBottom: 18 }}>
-            <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>Chrome Extension API Tokens</h2>
+            <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>API Tokens</h2>
             <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 0 }}>
-              Generate a revocable token and paste it into the FramePin Chrome Extension popup.
+              Generate revocable tokens for direct API integrations. The Chrome
+              extension signs in with your account session and does not need a
+              separate token.
             </p>
 
             <form
@@ -465,7 +467,7 @@ export function ReportsDashboard({
 
             {tokens.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {tokenLoading ? 'Loading tokens...' : 'No extension tokens created yet.'}
+                {tokenLoading ? 'Loading tokens...' : 'No API tokens created yet.'}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

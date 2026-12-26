@@ -43,8 +43,11 @@ export default function PrivacyPolicyPage() {
       <p>
         When you register, FramePin collects your name and email address and
         stores a password hash. It does not store your password in plain text.
-        The extension also stores an authentication token and email address in
-        Chrome local storage so that you remain signed in.
+        The extension stores a signed session JWT and email address in Chrome
+        local storage so that you remain signed in. It also sets the same
+        session as the first-party <code>fp_session</code> cookie for the
+        FramePin web dashboard and sends the JWT as a bearer credential to the
+        FramePin API.
       </p>
 
       <h3>Recording and report data</h3>
@@ -77,7 +80,7 @@ export default function PrivacyPolicyPage() {
         <li>Upload and store reports belonging to your account.</li>
         <li>Let you view, replay, share, and delete your reports.</li>
         <li>Provide report history and synchronized timeline events.</li>
-        <li>Prevent unauthorized access and manage revocable extension tokens.</li>
+        <li>Prevent unauthorized access and authenticate extension sessions.</li>
       </ul>
       <p>
         FramePin does not sell user data or use recorded data for advertising,
@@ -105,15 +108,18 @@ export default function PrivacyPolicyPage() {
         and the associated video from GridFS.
       </p>
       <p>
-        API tokens can be revoked from the dashboard or by signing out in the
-        extension. Revoking a token does not automatically delete existing
+        Extension sessions expire after seven days. Signing out removes the
+        extension&apos;s stored session and clears the FramePin web session
+        cookie. Separately created API tokens can be revoked from the
+        dashboard. Revoking a token does not automatically delete existing
         reports.
       </p>
 
       <h2>Security</h2>
       <p>
         Passwords are stored as hashes, authentication uses signed sessions or
-        revocable API tokens, and report operations validate account ownership.
+        explicitly generated revocable API tokens, and report operations
+        validate account ownership.
         No online system can be guaranteed completely secure. Do not record
         passwords, confidential information, or sensitive content that you do
         not intend to upload.
@@ -122,10 +128,11 @@ export default function PrivacyPolicyPage() {
       <h2>Extensions permissions</h2>
       <p>
         The extension requests access to the active tab, page scripting,
-        offscreen media recording, tab capture, and local storage. These
-        permissions are used only to start and stop the recording workflow,
-        collect timeline events, upload a report, and preserve the signed-in
-        session.
+        offscreen media recording, tab capture, local storage, and FramePin
+        cookies. Cookie access is used to set or clear only the
+        <code>fp_session</code> cookie on the FramePin web app so the dashboard
+        and reports use the signed-in account. These permissions support the
+        recording workflow, report upload, and signed-in session.
       </p>
 
       <h2>Children&apos;s privacy</h2>
