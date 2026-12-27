@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import express, { Router } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
@@ -10,14 +9,9 @@ import {
   type UserDTO,
 } from '@framepin/shared';
 import { ApiTokenModel, type ApiTokenDocument } from '../models/ApiToken';
-import { HandoffCodeModel } from '../models/HandoffCode';
 import { UserModel, type UserDocument } from '../models/User';
 import { asyncHandler, HttpError } from '../middleware/errorHandler';
-import {
-  optionalAuth,
-  requireAuth,
-  resolveJwtUser,
-} from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import {
   generateApiToken,
   getSessionCookieOptions,
@@ -123,44 +117,6 @@ router.post(
 );
 
 router.post(
-  '/extension-register',
-  jsonParser,
-  asyncHandler(async (req, res) => {
-    const input = RegisterSchema.parse(req.body);
-    const user = await createUserAccount(input);
-    const { token, rawToken } = await issueApiTokenForUser(
-      user._id,
-      'Chrome Extension',
-    );
-
-    res.status(201).json({
-      user: toUserDTO(user),
-      token,
-      rawToken,
-    });
-  }),
-);
-
-router.post(
-  '/extension-login',
-  jsonParser,
-  asyncHandler(async (req, res) => {
-    const input = LoginSchema.parse(req.body);
-    const user = await verifyUserCredentials(input);
-    const { token, rawToken } = await issueApiTokenForUser(
-      user._id,
-      'Chrome Extension',
-    );
-
-    res.status(200).json({
-      user: toUserDTO(user),
-      token,
-      rawToken,
-    });
-  }),
-);
-
-router.post(
   '/extension-session-register',
   jsonParser,
   asyncHandler(async (req, res) => {
@@ -187,78 +143,6 @@ router.post(
       user: toUserDTO(user),
       jwtToken,
     });
-  }),
-);
-
-/**
- * Extension-to-Web Auto-Sign-In:
- * 1. Extension (with Bearer ApiToken) requests a single-use 60s handoff code.
- */
-router.post(
-  '/handoff',
-  requireAuth,
-  jsonParser,
-  asyncHandler(async (req, res) => {
-    const { sessionToken } = z
-      .object({ sessionToken: z.string().max(8192).optional() })
-      .parse(req.body ?? {});
-    if (sessionToken) {
-      const sessionUser = await resolveJwtUser(sessionToken);
-      if (sessionUser?.id === req.authUser!.id) {
-        res.status(200).json({ reused: true });
-        return;
-      }
-    }
-
-    const rawCode = crypto.randomBytes(24).toString('hex');
-    const expiresAt = new Date(Date.now() + 60 * 1000);
-
-    await HandoffCodeModel.create({
-      codeHash: hashApiToken(rawCode),
-      userId: new Types.ObjectId(req.authUser!.id),
-      ...(req.authUser?.tokenId && Types.ObjectId.isValid(req.authUser.tokenId)
-        ? { tokenId: new Types.ObjectId(req.authUser.tokenId) }
-        : {}),
-      email: req.authUser!.email,
-      expiresAt,
-    });
-
-    res.status(201).json({ code: rawCode, reused: false });
-  }),
-);
-
-/**
- * 2. Next.js /api/handoff exchanges the single-use code for a web session JWT.
- */
-router.post(
-  '/handoff/exchange',
-  optionalAuth,
-  jsonParser,
-  asyncHandler(async (req, res) => {
-    const { code } = z.object({ code: z.string().min(16).max(128) }).parse(req.body);
-    const doc = await HandoffCodeModel.findOneAndDelete({
-      codeHash: hashApiToken(code),
-    }).lean();
-
-    if (!doc || doc.expiresAt.getTime() < Date.now()) {
-      throw new HttpError(401, 'Invalid or expired handoff code');
-    }
-
-    if (
-      req.authUser?.authMethod === 'jwt' &&
-      req.authUser.id === doc.userId.toString()
-    ) {
-      res.status(200).json({ reused: true });
-      return;
-    }
-
-    const jwtToken = signSessionJwt(
-      doc.userId.toString(),
-      doc.email,
-      doc.tokenId?.toString(),
-    );
-    res.cookie(SESSION_COOKIE_NAME, jwtToken, getSessionCookieOptions(req));
-    res.status(200).json({ jwtToken, reused: false });
   }),
 );
 
