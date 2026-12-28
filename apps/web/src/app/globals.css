@@ -218,6 +218,7 @@ a {
   font-size: 11px;
   color: var(--muted);
   margin-bottom: 4px;
+  margin-top: 12px;
 }
 
 .fp-mono {
@@ -234,6 +235,7 @@ a {
   border-radius: 6px;
   font-size: 11px;
   overflow-x: auto;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

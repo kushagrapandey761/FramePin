@@ -24,6 +24,14 @@ function formatMs(ms: number): string {
   return `${mins}:${secs}`;
 }
 
+function formatBodySnippet(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
 export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspaceProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -287,20 +295,36 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
                     </div>
 
                     {isExpanded && evt.type === 'network' && (
-                      <pre className="fp-pre">
-                        {JSON.stringify(
-                          {
-                            durationMs: evt.durationMs,
-                            reqHeaders: evt.reqHeaders,
-                            resHeaders: evt.resHeaders,
-                            reqBodySnippet: evt.reqBodySnippet,
-                            resBodySnippet: evt.resBodySnippet,
-                            errorMessage: evt.errorMessage,
-                          },
-                          null,
-                          2,
+                      <>
+                        <pre className="fp-pre">
+                          {JSON.stringify(
+                            {
+                              durationMs: evt.durationMs,
+                              reqHeaders: evt.reqHeaders,
+                              resHeaders: evt.resHeaders,
+                              errorMessage: evt.errorMessage,
+                            },
+                            null,
+                            2,
+                          )}
+                        </pre>
+                        {evt.reqBodySnippet && (
+                          <>
+                            <div className="fp-event-meta">Request payload</div>
+                            <pre className="fp-pre">
+                              {formatBodySnippet(evt.reqBodySnippet)}
+                            </pre>
+                          </>
                         )}
-                      </pre>
+                        {evt.resBodySnippet && (
+                          <>
+                            <div className="fp-event-meta">Response body</div>
+                            <pre className="fp-pre">
+                              {formatBodySnippet(evt.resBodySnippet)}
+                            </pre>
+                          </>
+                        )}
+                      </>
                     )}
 
                     {isExpanded && evt.type === 'console' && evt.stack && (

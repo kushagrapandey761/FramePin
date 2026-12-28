@@ -13,6 +13,46 @@
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+  const readRequestBodySnippet = async (
+    request: Request,
+    effectiveContentType?: string,
+  ): Promise<string | undefined> => {
+    const contentType =
+      effectiveContentType || request.headers.get('content-type') || '';
+    if (!/^(application\/(json|[^;]+\+json)|text\/)/i.test(contentType)) {
+      return undefined;
+    }
+
+    const body = request.clone().body;
+    if (!body) return undefined;
+
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (totalBytes < 4096) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const chunk = value.subarray(0, 4096 - totalBytes);
+        chunks.push(chunk);
+        totalBytes += chunk.byteLength;
+        if (chunk.byteLength < value.byteLength) break;
+      }
+    } catch {
+      return undefined;
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(bytes);
+  };
+
   const emit = (payload: Record<string, unknown>) => {
     window.postMessage({ source: 'framepin-main', payload }, '*');
   };
@@ -44,12 +84,20 @@
       // Ignore unreadable headers
     }
 
-    const reqBodySnippet =
-      typeof init?.body === 'string' ? init.body.slice(0, 4096) : undefined;
+    const reqBodySnippetPromise =
+      typeof init?.body === 'string'
+        ? Promise.resolve(init.body.slice(0, 4096))
+        : init?.body == null && input instanceof Request
+          ? readRequestBodySnippet(
+              input,
+              reqHeaders['content-type'],
+            ).catch(() => undefined)
+          : Promise.resolve(undefined);
 
     try {
       const response = await origFetch(input, init);
       const durationMs = Math.max(0, Math.round(absNow() - startAbsMs));
+      const reqBodySnippet = await reqBodySnippetPromise;
 
       const resHeaders: Record<string, string> = {};
       response.headers.forEach((v, k) => {
@@ -93,7 +141,7 @@
         status: 0,
         ok: false,
         reqHeaders,
-        reqBodySnippet,
+        reqBodySnippet: await reqBodySnippetPromise,
         errorMessage: err instanceof Error ? err.message : String(err),
       });
       throw err;

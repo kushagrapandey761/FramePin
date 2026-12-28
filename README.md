@@ -24,6 +24,7 @@ Synchronized screen recordings + privacy-scrubbed network, console, and click ti
    npm run dev:web
    ```
 4. Load the Chrome extension: open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `d:\FramePin\apps\extension\dist`.
+5. To use the extension in a private window, open its **Details** page and enable **Allow in incognito**. The extension uses a separate incognito context so its web session cookie is stored in the private window's cookie store.
 
 For a Chrome Web Store release, run `npm run build:extension:production` and package the contents of `apps/extension/dist-production`. The local and production bundles use separate output folders.
 

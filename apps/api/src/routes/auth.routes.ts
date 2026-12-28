@@ -1,19 +1,15 @@
 import express, { Router } from 'express';
 import { Types } from 'mongoose';
-import { z } from 'zod';
 import {
-  CreateTokenSchema,
   LoginSchema,
   RegisterSchema,
-  type ApiTokenDTO,
   type UserDTO,
 } from '@framepin/shared';
-import { ApiTokenModel, type ApiTokenDocument } from '../models/ApiToken';
+import { ApiTokenModel } from '../models/ApiToken';
 import { UserModel, type UserDocument } from '../models/User';
 import { asyncHandler, HttpError } from '../middleware/errorHandler';
 import { requireAuth } from '../middleware/auth';
 import {
-  generateApiToken,
   getSessionCookieOptions,
   hashApiToken,
   hashPassword,
@@ -31,16 +27,6 @@ function toUserDTO(user: UserDocument): UserDTO {
     name: user.name,
     email: user.email,
     createdAt: new Date(user.createdAt).toISOString(),
-  };
-}
-
-function toTokenDTO(doc: ApiTokenDocument): ApiTokenDTO {
-  return {
-    id: doc._id.toString(),
-    label: doc.label,
-    prefix: doc.prefix,
-    lastUsedAt: doc.lastUsedAt ? new Date(doc.lastUsedAt).toISOString() : null,
-    createdAt: new Date(doc.createdAt).toISOString(),
   };
 }
 
@@ -74,20 +60,6 @@ async function verifyUserCredentials(input: {
     throw new HttpError(401, 'Invalid email or password');
   }
   return user;
-}
-
-async function issueApiTokenForUser(
-  userId: Types.ObjectId,
-  label: string,
-): Promise<{ token: ApiTokenDTO; rawToken: string }> {
-  const { rawToken, prefix, tokenHash } = generateApiToken();
-  const doc = await ApiTokenModel.create({
-    userId,
-    label,
-    prefix,
-    tokenHash,
-  });
-  return { token: toTokenDTO(doc), rawToken };
 }
 
 router.post(
@@ -177,55 +149,6 @@ router.get(
       throw new HttpError(401, 'User account not found');
     }
     res.status(200).json({ user: toUserDTO(user) });
-  }),
-);
-
-router.get(
-  '/tokens',
-  requireAuth,
-  asyncHandler(async (req, res) => {
-    const tokens = await ApiTokenModel.find({ userId: req.authUser!.id })
-      .sort({ _id: -1 })
-      .lean();
-    res.status(200).json({ tokens: tokens.map(toTokenDTO) });
-  }),
-);
-
-router.post(
-  '/tokens',
-  requireAuth,
-  jsonParser,
-  asyncHandler(async (req, res) => {
-    const input = CreateTokenSchema.parse(req.body);
-    const { token, rawToken } = await issueApiTokenForUser(
-      new Types.ObjectId(req.authUser!.id),
-      input.label,
-    );
-
-    // rawToken is returned ONCE on creation and never stored in plaintext.
-    res.status(201).json({
-      token,
-      rawToken,
-    });
-  }),
-);
-
-router.delete(
-  '/tokens/:id',
-  requireAuth,
-  asyncHandler(async (req, res) => {
-    const { id } = req.params;
-    if (!Types.ObjectId.isValid(id)) {
-      throw new HttpError(400, 'Invalid token ID');
-    }
-    const deleted = await ApiTokenModel.deleteOne({
-      _id: new Types.ObjectId(id),
-      userId: new Types.ObjectId(req.authUser!.id),
-    });
-    if (deleted.deletedCount === 0) {
-      throw new HttpError(404, 'Token not found');
-    }
-    res.status(200).json({ deleted: true, id });
   }),
 );
 

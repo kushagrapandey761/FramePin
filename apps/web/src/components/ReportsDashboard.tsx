@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FinalizeReportSchema,
-  type ApiTokenDTO,
   type ReportDTO,
   type ReportListResponse,
   type TimelineEvent,
@@ -67,12 +66,6 @@ export function ReportsDashboard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(initialError);
 
-  const [showTokens, setShowTokens] = useState(false);
-  const [tokens, setTokens] = useState<ApiTokenDTO[]>([]);
-  const [tokenLabel, setTokenLabel] = useState('');
-  const [newRawToken, setNewRawToken] = useState<string | null>(null);
-  const [tokenLoading, setTokenLoading] = useState(false);
-
   const [showLocalLoader, setShowLocalLoader] = useState(false);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [eventsFile, setEventsFile] = useState<File | null>(null);
@@ -119,28 +112,6 @@ export function ReportsDashboard({
     [query, failuresOnly],
   );
 
-  const fetchTokens = useCallback(async () => {
-    setTokenLoading(true);
-    try {
-      const res = await fetch('/api/proxy/auth/tokens', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { tokens: ApiTokenDTO[] };
-        setTokens(data.tokens);
-      }
-    } finally {
-      setTokenLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (showTokens) {
-      void fetchTokens();
-    }
-  }, [showTokens, fetchTokens]);
-
   const [hasInteracted, setHasInteracted] = useState(false);
   useEffect(() => {
     if (!hasInteracted) return;
@@ -153,44 +124,15 @@ export function ReportsDashboard({
     void fetchReports();
   };
 
-  const handleCreateToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tokenLabel.trim()) return;
-    setTokenLoading(true);
-    setNewRawToken(null);
-    try {
-      const res = await fetch('/api/proxy/auth/tokens', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ label: tokenLabel.trim() }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { token: ApiTokenDTO; rawToken: string };
-        setTokens((prev) => [data.token, ...prev]);
-        setNewRawToken(data.rawToken);
-        setTokenLabel('');
-      }
-    } finally {
-      setTokenLoading(false);
-    }
-  };
-
-  const handleRevokeToken = async (id: string) => {
-    const res = await fetch(`/api/proxy/auth/tokens/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (res.ok) {
-      setTokens((prev) => prev.filter((t) => t.id !== id));
-    }
-  };
-
   const handleLogout = async () => {
-    await fetch('/api/proxy/auth/logout', {
+    const res = await fetch('/api/session/logout', {
       method: 'POST',
       credentials: 'include',
     });
+    if (!res.ok) {
+      setError(`Sign out failed (${res.status}). Please try again.`);
+      return;
+    }
     window.location.href = '/';
   };
 
@@ -285,15 +227,6 @@ export function ReportsDashboard({
           )}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {authenticated && (
-            <button
-              type="button"
-              className={`fp-tab ${showTokens ? 'active' : ''}`}
-              onClick={() => setShowTokens((v) => !v)}
-            >
-              Connected Devices
-            </button>
-          )}
           <button
             type="button"
             className={`fp-tab ${showLocalLoader ? 'active' : ''}`}
@@ -408,105 +341,6 @@ export function ReportsDashboard({
             </span>
           </div>
         </div>
-
-        {showTokens && (
-          <section className="fp-card" style={{ padding: 16, marginBottom: 18 }}>
-            <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>API Tokens</h2>
-            <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 0 }}>
-              Generate revocable tokens for direct API integrations. The Chrome
-              extension signs in with your account session and does not need a
-              separate token.
-            </p>
-
-            <form
-              onSubmit={handleCreateToken}
-              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}
-            >
-              <input
-                type="text"
-                className="fp-input"
-                style={{ flex: 1, minWidth: 200 }}
-                placeholder="Token label (e.g. Work Chrome)"
-                value={tokenLabel}
-                onChange={(e) => setTokenLabel(e.target.value)}
-                required
-              />
-              <button type="submit" className="fp-tab active" disabled={tokenLoading}>
-                Generate Token
-              </button>
-            </form>
-
-            {newRawToken && (
-              <div
-                style={{
-                  padding: 10,
-                  marginBottom: 12,
-                  borderRadius: 8,
-                  border: '1px solid rgba(16, 185, 129, 0.4)',
-                  background: 'rgba(16, 185, 129, 0.1)',
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ marginBottom: 6 }}>
-                  Copy this token now (it will never be shown again):
-                </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <code className="fp-mono" style={{ flex: 1 }}>
-                    {newRawToken}
-                  </code>
-                  <button
-                    type="button"
-                    className="fp-tab active"
-                    onClick={() => void navigator.clipboard.writeText(newRawToken)}
-                  >
-                    Copy
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {tokens.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {tokenLoading ? 'Loading tokens...' : 'No API tokens created yet.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {tokens.map((t) => (
-                  <div
-                    key={t.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      background: 'var(--panel-alt)',
-                      border: '1px solid var(--border)',
-                      fontSize: 12,
-                    }}
-                  >
-                    <div>
-                      <strong>{t.label}</strong>{' '}
-                      <code style={{ color: 'var(--muted)', marginLeft: 8 }}>{t.prefix}</code>
-                      <span style={{ color: 'var(--muted)', marginLeft: 10 }}>
-                        {t.lastUsedAt
-                          ? `Last used ${formatRelativeDate(t.lastUsedAt)}`
-                          : 'Never used'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="fp-btn-danger"
-                      onClick={() => void handleRevokeToken(t.id)}
-                    >
-                      Revoke
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
 
         {showLocalLoader && (
           <section className="fp-card" style={{ padding: 16, marginBottom: 18 }}>

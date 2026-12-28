@@ -223,6 +223,16 @@ async function clearStoredAuth(): Promise<void> {
   await clearWebSessionCookie();
 }
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (
+    areaName === 'local' &&
+    changes[SESSION_STORAGE_KEY] &&
+    changes[SESSION_STORAGE_KEY].newValue === undefined
+  ) {
+    showAuthView('Signed out. Sign in to record bug reports.');
+  }
+});
+
 toggleBtn.addEventListener("click", () => {
   toggleBtn.disabled = true;
 
@@ -295,6 +305,16 @@ void (async () => {
         ? "Please sign in again to upgrade this extension session."
         : "Sign in once to connect your FramePin account.",
     );
+    return;
+  }
+
+  const sessionCookie = await chrome.cookies.get({
+    url: WEB_BASE,
+    name: 'fp_session',
+  });
+  if (sessionCookie?.value !== jwtToken.trim()) {
+    await clearStoredAuth();
+    showAuthView('Signed out. Sign in to record bug reports.');
     return;
   }
 

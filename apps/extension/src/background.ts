@@ -66,6 +66,33 @@ const state: RecordingState = {
   events: [],
 };
 
+chrome.cookies.onChanged.addListener(({ cookie, removed }) => {
+  const webHost = new URL(WEB_BASE).hostname;
+  const cookieHost = cookie.domain.replace(/^\./, '');
+  if (
+    !removed ||
+    cookie.name !== 'fp_session' ||
+    cookieHost !== webHost
+  ) {
+    return;
+  }
+
+  void (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const currentCookie = await chrome.cookies.get({
+      url: WEB_BASE,
+      name: 'fp_session',
+    });
+    if (currentCookie) return;
+
+    await chrome.storage.local.remove([
+      SESSION_STORAGE_KEY,
+      LEGACY_TOKEN_STORAGE_KEY,
+      EMAIL_STORAGE_KEY,
+    ]);
+  })();
+});
+
 async function ensureOffscreenDocument(): Promise<void> {
   const existing = await chrome.offscreen.hasDocument();
   if (existing) return;
