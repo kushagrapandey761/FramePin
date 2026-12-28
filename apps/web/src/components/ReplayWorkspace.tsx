@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   findEventsInWindow,
   isFailureEvent,
@@ -41,6 +41,11 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
   const [filter, setFilter] = useState<FilterTab>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    eventId: string;
+    bodyType: 'request' | 'response';
+    status: 'copied' | 'failed';
+  } | null>(null);
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.offsetMs - b.offsetMs),
@@ -130,6 +135,58 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
     if (eventId) {
       setSelectedId((prev) => (prev === eventId ? null : eventId));
     }
+  };
+
+  const handleCopyBody = async (
+    event: MouseEvent<HTMLButtonElement>,
+    eventId: string,
+    bodyType: 'request' | 'response',
+    body: string,
+  ) => {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(formatBodySnippet(body));
+      setCopyFeedback({ eventId, bodyType, status: 'copied' });
+    } catch {
+      setCopyFeedback({ eventId, bodyType, status: 'failed' });
+    }
+  };
+
+  const renderBodyHeading = (
+    eventId: string,
+    bodyType: 'request' | 'response',
+    label: string,
+    body: string,
+  ) => {
+    const feedback =
+      copyFeedback?.eventId === eventId && copyFeedback.bodyType === bodyType
+        ? copyFeedback.status
+        : null;
+
+    return (
+      <div className="fp-payload-heading">
+        <strong>{label}</strong>
+        <span className="fp-copy-action">
+          {feedback && (
+            <span className="fp-copy-feedback" role="status">
+              {feedback === 'copied' ? 'Copied' : 'Copy failed'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="fp-copy-button"
+            aria-label={`Copy ${label.toLowerCase()}`}
+            title={`Copy ${label.toLowerCase()}`}
+            onClick={(event) => void handleCopyBody(event, eventId, bodyType, body)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="8" width="12" height="13" rx="2" />
+              <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+            </svg>
+          </button>
+        </span>
+      </div>
+    );
   };
 
   const handleScrubberClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -258,44 +315,52 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
                 const isExpanded = selectedId === evt.id;
 
                 return (
-                  <button
+                  <div
                     key={evt.id}
-                    ref={(el) => {
-                      rowRefs.current[evt.id] = el;
-                    }}
-                    type="button"
                     className={`fp-event-row ${isActive ? 'active' : ''} ${isErr ? 'error' : ''}`}
-                    onClick={() => jumpToMs(evt.offsetMs, evt.id)}
                   >
-                    <div className="fp-event-meta">
-                      <span style={{ textTransform: 'uppercase', fontWeight: 600 }}>
-                        {evt.type}
-                        {evt.type === 'network' ? ` • ${evt.status || 'ERR'}` : ''}
+                    <button
+                      ref={(el) => {
+                        rowRefs.current[evt.id] = el;
+                      }}
+                      type="button"
+                      className="fp-event-trigger"
+                      aria-expanded={isExpanded}
+                      onClick={() => jumpToMs(evt.offsetMs, evt.id)}
+                    >
+                      <span className="fp-event-meta">
+                        <span style={{ textTransform: 'uppercase', fontWeight: 600 }}>
+                          {evt.type}
+                          {evt.type === 'network' ? ` • ${evt.status || 'ERR'}` : ''}
+                        </span>
+                        <span className="fp-mono">{formatMs(evt.offsetMs)}</span>
                       </span>
-                      <span className="fp-mono">{formatMs(evt.offsetMs)}</span>
-                    </div>
 
-                    <div className="fp-mono">
-                      {evt.type === 'network' && (
-                        <>
-                          <strong>{evt.method}</strong> {evt.url}
-                        </>
-                      )}
-                      {evt.type === 'console' && (
-                        <>
-                          <strong>[{evt.level}]</strong> {evt.message}
-                        </>
-                      )}
-                      {evt.type === 'click' && (
-                        <>
-                          <strong>Click</strong> &lt;{evt.tagName.toLowerCase()}&gt; {evt.selector}
-                          {evt.text ? ` — "${evt.text}"` : ''}
-                        </>
-                      )}
-                    </div>
+                      <span className="fp-mono fp-event-summary">
+                        {evt.type === 'network' && (
+                          <>
+                            <strong>{evt.method}</strong> {evt.url}
+                          </>
+                        )}
+                        {evt.type === 'console' && (
+                          <>
+                            <strong>[{evt.level}]</strong> {evt.message}
+                          </>
+                        )}
+                        {evt.type === 'click' && (
+                          <>
+                            <strong>Click</strong> &lt;{evt.tagName.toLowerCase()}&gt; {evt.selector}
+                            {evt.text ? ` — "${evt.text}"` : ''}
+                          </>
+                        )}
+                      </span>
+                    </button>
 
                     {isExpanded && evt.type === 'network' && (
                       <>
+                        <div className="fp-payload-heading">
+                          <strong>Request/response details</strong>
+                        </div>
                         <pre className="fp-pre">
                           {JSON.stringify(
                             {
@@ -310,7 +375,12 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
                         </pre>
                         {evt.reqBodySnippet && (
                           <>
-                            <div className="fp-event-meta">Request payload</div>
+                            {renderBodyHeading(
+                              evt.id,
+                              'request',
+                              'Request payload',
+                              evt.reqBodySnippet,
+                            )}
                             <pre className="fp-pre">
                               {formatBodySnippet(evt.reqBodySnippet)}
                             </pre>
@@ -318,7 +388,12 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
                         )}
                         {evt.resBodySnippet && (
                           <>
-                            <div className="fp-event-meta">Response body</div>
+                            {renderBodyHeading(
+                              evt.id,
+                              'response',
+                              'Response body',
+                              evt.resBodySnippet,
+                            )}
                             <pre className="fp-pre">
                               {formatBodySnippet(evt.resBodySnippet)}
                             </pre>
@@ -330,7 +405,7 @@ export function ReplayWorkspace({ report, events, videoSrc }: ReplayWorkspacePro
                     {isExpanded && evt.type === 'console' && evt.stack && (
                       <pre className="fp-pre">{evt.stack}</pre>
                     )}
-                  </button>
+                  </div>
                 );
               })
             )}

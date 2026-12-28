@@ -191,11 +191,28 @@ a {
   background: var(--panel-alt);
   border-radius: 8px;
   padding: 9px 11px;
-  cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
   text-align: left;
   width: 100%;
   color: var(--text);
+}
+
+.fp-event-trigger {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.fp-event-trigger:focus-visible,
+.fp-copy-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .fp-event-row:hover {
@@ -219,6 +236,58 @@ a {
   color: var(--muted);
   margin-bottom: 4px;
   margin-top: 12px;
+}
+
+.fp-payload-heading,
+.fp-copy-action {
+  display: flex;
+  align-items: center;
+}
+
+.fp-payload-heading {
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fp-copy-action {
+  gap: 8px;
+}
+
+.fp-copy-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.fp-copy-button:hover {
+  border-color: var(--accent);
+}
+
+.fp-copy-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.fp-copy-feedback {
+  color: var(--muted);
+}
+
+.fp-event-summary {
+  display: block;
 }
 
 .fp-mono {
